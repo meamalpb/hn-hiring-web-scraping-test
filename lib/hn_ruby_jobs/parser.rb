@@ -6,9 +6,25 @@ require 'digest'
 module HnRubyJobs
   # Parses raw HTML from hnhiring.com and returns an Array of Job objects.
   #
-  # hnhiring.com renders job listings as <div> cards. The selectors below
-  # target the markup at the time of writing; if the site changes its DOM
-  # the safe_text / safe_attr helpers return nil rather than raising.
+  # Actual DOM structure (verified against live site):
+  #
+  #   <li class="job">
+  #     <div class="container">
+  #       <div class="user green">
+  #         <a href="https://news.ycombinator.com/user?id=...">HN_username</a>
+  #         <span class="gray right type-info">2026-04-02</span>
+  #       </div>
+  #       <div class="body">
+  #         COMPANY | Location | Type | ...Roles: [Title1, Title2]   ← plain text node
+  #         <p>Description paragraph...</p>
+  #         <p>More detail...</p>
+  #         <p>Apply here: email or link</p>
+  #       </div>
+  #     </div>
+  #   </li>
+  #
+  # The header line inside div.body is a raw text node (not wrapped in a tag),
+  # pipe-delimited: "COMPANY | Remote (EU) | Full-Time | Roles: [Title, Title]"
   class Parser
     BASE_URL = 'https://hnhiring.com'
 
@@ -27,31 +43,28 @@ module HnRubyJobs
     # DOM traversal                                                        #
     # ------------------------------------------------------------------ #
 
-    # Try multiple selector strategies so the scraper degrades gracefully
-    # if the site tweaks its markup.
     def job_nodes
-      # Primary: article or section cards with a data-* job attribute
-      nodes = @doc.css("div[class*='job']")
-      nodes = @doc.css("li[class*='job']")  if nodes.empty?
-      nodes = @doc.css('article')           if nodes.empty?
-      # Last-resort: every <div> that contains an <a> with "item?" (HN link)
-      if nodes.empty?
-        nodes = @doc.css('div').select do |div|
-          div.at_css("a[href*='news.ycombinator.com/item']")
-        end
-      end
-
+      # Primary selector – matches the live site
+      nodes = @doc.css('li.job')
+      # Fallback: any li with "job" anywhere in its class string
+      nodes = @doc.css("li[class*='job']") if nodes.empty?
+      # Fallback: div cards
+      nodes = @doc.css("div[class*='job']") if nodes.empty?
       nodes
     end
 
     def build_job(node)
-      company     = extract_company(node)
-      title       = extract_title(node)
-      location    = extract_location(node)
+      # The first plain-text child of div.body is the structured header line:
+      # "COMPANY | Remote | Full-Time | Equity | Roles: [...]"
+      header    = extract_header_line(node)
+      segments  = header ? header.split('|').map(&:strip) : []
+
+      company     = extract_company(segments, node)
+      title       = extract_title(segments, node)
+      location    = extract_location(segments, node)
       description = extract_description(node)
       apply_link  = extract_apply_link(node)
 
-      # Skip nodes that yielded nothing useful
       return nil if company.nil? && title.nil?
 
       Job.new(
@@ -65,61 +78,97 @@ module HnRubyJobs
     end
 
     # ------------------------------------------------------------------ #
-    # Field extractors – each returns nil when the data is absent          #
+    # Header-line extraction                                               #
     # ------------------------------------------------------------------ #
 
-    def extract_company(node)
-      # hnhiring typically wraps the company name in a heading or strong tag
-      safe_text(node, 'h2') ||
-        safe_text(node, 'h3') ||
-        safe_text(node, 'strong') ||
-        safe_text(node, "[class*='company']") ||
-        safe_text(node, "[class*='name']")
+    # Returns the raw text node at the top of div.body, e.g.:
+    # "AREO | Remote (EU) | Full-Time | Equity | Roles: [Eng Manager, Lead Eng]"
+    def extract_header_line(node)
+      body = node.at_css('div.body') || node.at_css('.body')
+      return nil unless body
+
+      # The header is the first direct text node (not inside a <p> or <a>)
+      body.children.each do |child|
+        next unless child.text?
+
+        text = child.text.strip
+        return text unless text.empty?
+      end
+
+      # Fallback: first <p> if no bare text node found
+      first_p = body.at_css('p')
+      first_p&.text&.strip
     end
 
-    def extract_title(node)
-      safe_text(node, "[class*='title']") ||
-        safe_text(node, "[class*='role']") ||
-        safe_text(node, "[class*='position']") ||
-        safe_text(node, 'h4') ||
-        safe_text(node, 'em')
+    # ------------------------------------------------------------------ #
+    # Field extractors                                                     #
+    # ------------------------------------------------------------------ #
+
+    def extract_company(segments, _node)
+      # First pipe segment is always the company name
+      val = segments.first
+      val&.empty? ? nil : val
     end
 
-    def extract_location(node)
-      candidate = safe_text(node, "[class*='location']") ||
-                  safe_text(node, "[class*='remote']") ||
-                  safe_text(node, "[class*='geo']")
+    def extract_title(segments, _node)
+      # Look for a segment containing "Roles:" first
+      roles_segment = segments.find { |s| s.match?(/roles?:/i) }
+      if roles_segment
+        # "Roles: [Engineering Manager (Ruby), Lead Product Engineer]"
+        # Strip the "Roles: [" prefix and "]" suffix, return cleaned string
+        roles = roles_segment
+                .sub(/\ARoles?:\s*/i, '')
+                .gsub(/[\[\]]/, '')
+                .strip
+        return roles unless roles.empty?
+      end
 
-      return candidate if candidate
+      # Fallback: second segment is often a role or employment type
+      segments[1]
+    end
 
-      # Fall back: look for "Remote" / city patterns inside the description text
+    def extract_location(segments, node)
+      # Check each pipe segment for location-like content
+      location_segment = segments.find do |s|
+        s.match?(/remote|onsite|hybrid/i) ||
+          s.match?(/\b[A-Z][a-z]+,\s+[A-Z]{2}\b/) || # "Austin, TX"
+          s.match?(/\b[A-Z][a-z]+,\s+[A-Z][a-z]+\b/) # "Berlin, Germany"
+      end
+      return location_segment if location_segment
+
+      # Last resort: scan raw node text
       text = node.text
-      match = text.match(/\b(Remote|Onsite|Hybrid|[A-Z][a-z]+,\s+[A-Z]{2})\b/)
+      match = text.match(/\b(Remote(?:\s*\([^)]+\))?|Onsite|Hybrid|[A-Z][a-z]+,\s*[A-Z][a-z]+)\b/)
       match&.captures&.first
     end
 
     def extract_description(node)
-      # Prefer a dedicated description/snippet element; fall back to full text.
-      raw = safe_text(node, "[class*='description']") ||
-            safe_text(node, "[class*='snippet']") ||
-            safe_text(node, 'p')
+      body = node.at_css('div.body') || node.at_css('.body')
+      return nil unless body
 
-      raw ||= node.text.strip.squeeze(' ')
-      normalise_whitespace(raw)
+      # Collect all <p> tags – skip the header text node which is bare text
+      paras = body.css('p').map { |p| p.text.strip }.reject(&:empty?)
+      return nil if paras.empty?
+
+      # Return first two paragraphs joined – enough for a useful snippet
+      normalise_whitespace(paras.first(2).join(' '))
     end
 
     def extract_apply_link(node)
-      # HN item links are canonical – prefer them
-      hn_link = node.at_css("a[href*='news.ycombinator.com/item']")
-      return hn_link['href'] if hn_link
-
-      # Otherwise grab the first non-empty <a href>
-      node.css('a[href]').each do |a|
+      # Prefer any link that isn't a HN user profile
+      body = node.at_css('div.body') || node.at_css('.body')
+      body&.css('a[href]')&.each do |a|
         href = a['href'].to_s.strip
-        next if href.empty? || href.start_with?('#')
+        next if href.empty?
+        next if href.include?('ycombinator.com/user')
+        next if href.start_with?('#')
 
-        return href.start_with?('http') ? href : "#{BASE_URL}#{href}"
+        return href
       end
+
+      # Fallback: HN item link anywhere in the node
+      hn = node.at_css("a[href*='news.ycombinator.com/item']")
+      return hn['href'] if hn
 
       nil
     end
@@ -128,7 +177,6 @@ module HnRubyJobs
     # Helpers                                                              #
     # ------------------------------------------------------------------ #
 
-    # Returns trimmed text for the first matching CSS selector, or nil.
     def safe_text(node, selector)
       el = node.at_css(selector)
       return nil if el.nil?
@@ -137,22 +185,12 @@ module HnRubyJobs
       text.empty? ? nil : text
     end
 
-    # Returns an attribute value safely, or nil.
-    def safe_attr(node, selector, attr)
-      el = node.at_css(selector)
-      return nil if el.nil?
-
-      val = el[attr].to_s.strip
-      val.empty? ? nil : val
-    end
-
     def normalise_whitespace(text)
       return nil if text.nil?
 
       text.gsub(/[[:space:]]+/, ' ').strip
     end
 
-    # SHA1-based fingerprint used for deduplication.
     def fingerprint(*parts)
       Digest::SHA1.hexdigest(parts.map { |p| p.to_s.downcase.strip }.join('|'))
     end

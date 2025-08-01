@@ -2,33 +2,51 @@
 # frozen_string_literal: true
 
 # Entry point for the HN Ruby Jobs scraper.
+#
 # Usage:
-#   ruby bin/scrape              # pretty console output
-#   ruby bin/scrape --json       # JSON to stdout
+#   ruby bin/scrape                          # current + previous month, console output
+#   ruby bin/scrape --json                   # current + previous month, JSON to stdout
+#   ruby bin/scrape --months 2026-04,2026-03 # explicit months, console output
+#   ruby bin/scrape --months 2026-03 --json  # explicit month, JSON
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require 'json'
 require 'hn_ruby_jobs'
 
+# ── Parse CLI flags ────────────────────────────────────────────────────────── #
 json_mode = ARGV.include?('--json')
 
-jobs = HnRubyJobs::Scraper.new.scrape
+months = if (idx = ARGV.index('--months'))
+           ARGV[idx + 1].to_s.split(',').map(&:strip)
+         end
+
+# ── Scrape ─────────────────────────────────────────────────────────────────── #
+scraper_opts = months ? { months: months } : {}
+jobs = HnRubyJobs::Scraper.new(**scraper_opts).scrape
 
 if jobs.empty?
-  warn 'No jobs found. The page structure may have changed.'
+  warn 'No jobs found. The page structure may have changed or months are invalid.'
   exit 1
 end
 
+# ── Output ─────────────────────────────────────────────────────────────────── #
 if json_mode
   puts JSON.pretty_generate(jobs.map(&:to_h))
 else
   puts '=' * 60
-  puts " HN Ruby Jobs – #{jobs.size} listing(s) found"
+  puts " HN Ruby Jobs – #{jobs.size} listing(s)"
   puts '=' * 60
-  jobs.each_with_index do |job, idx|
-    puts "\n[#{idx + 1}]"
+
+  current_month = nil
+  jobs.each_with_index do |job, index|
+    if job.month != current_month
+      current_month = job.month
+      puts "\n── #{current_month} " + ('─' * (55 - current_month.length))
+    end
+    puts "\n[#{index + 1}]"
     puts job
   end
+
   puts "\n#{'=' * 60}"
 end

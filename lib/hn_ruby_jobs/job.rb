@@ -4,7 +4,8 @@ module HnRubyJobs
   # Value object representing a single job listing.
   # All fields are optional except +raw_id+ which drives deduplication.
   Job = Struct.new(
-    :raw_id,       # String  – unique fingerprint (SHA1 of company+title)
+    :raw_id,       # String  – unique fingerprint (SHA1 of company+title+month)
+    :month,        # String  – "YYYY-MM" – which hiring post this came from
     :title,        # String  – job title / role
     :company,      # String  – hiring company name
     :location,     # String  – location or "Remote" when stated
@@ -19,6 +20,7 @@ module HnRubyJobs
 
     def to_s
       lines = []
+      lines << "  Month       : #{month}" if month
       lines << "  Company     : #{company}"
       lines << "  Title       : #{title}"
       lines << "  Location    : #{location}" if location
