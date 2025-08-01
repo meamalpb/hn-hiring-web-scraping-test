@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-source "https://rubygems.org"
+source 'https://rubygems.org'
 
-ruby ">= 3.0"
+ruby '>= 3.0'
 
-gem "nokogiri", "~> 1.16"
+gem 'nokogiri', '~> 1.16'

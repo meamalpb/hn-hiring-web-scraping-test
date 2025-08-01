@@ -14,7 +14,7 @@ module HnRubyJobs
   ) do
     # Returns a plain Hash suitable for JSON serialisation.
     def to_h
-      super.transform_values { |v| v.nil? ? nil : v.strip }
+      super.transform_values { |v| v&.strip }
     end
 
     def to_s

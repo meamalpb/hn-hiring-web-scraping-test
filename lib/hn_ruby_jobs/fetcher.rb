@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "net/http"
-require "uri"
+require 'net/http'
+require 'uri'
 
 module HnRubyJobs
   # Responsible solely for making HTTP GET requests.
@@ -48,12 +48,12 @@ module HnRubyJobs
     private
 
     def perform_request(uri)
-      Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https",
+      Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https',
                                           open_timeout: @open_timeout,
                                           read_timeout: @read_timeout) do |http|
         request = Net::HTTP::Get.new(uri)
-        request["User-Agent"] = "HnRubyJobsScraper/1.0 (+https://github.com/example)"
-        request["Accept"]     = "text/html,application/xhtml+xml"
+        request['User-Agent'] = 'HnRubyJobsScraper/1.0 (+https://github.com/example)'
+        request['Accept']     = 'text/html,application/xhtml+xml'
         http.request(request)
       end
     end
@@ -64,8 +64,8 @@ module HnRubyJobs
       when Net::HTTPSuccess
         response.body
       when Net::HTTPRedirection
-        new_url = response["Location"]
-        raise FetchError, "Redirect loop or missing Location header" unless new_url
+        new_url = response['Location']
+        raise FetchError, 'Redirect loop or missing Location header' unless new_url
 
         warn "[Fetcher] Redirected to #{new_url}"
         get(new_url) # follow once

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "nokogiri"
-require "digest"
+require 'nokogiri'
+require 'digest'
 
 module HnRubyJobs
   # Parses raw HTML from hnhiring.com and returns an Array of Job objects.
@@ -10,7 +10,7 @@ module HnRubyJobs
   # target the markup at the time of writing; if the site changes its DOM
   # the safe_text / safe_attr helpers return nil rather than raising.
   class Parser
-    BASE_URL = "https://hnhiring.com"
+    BASE_URL = 'https://hnhiring.com'
 
     def initialize(html)
       @doc = Nokogiri::HTML(html)
@@ -33,10 +33,10 @@ module HnRubyJobs
       # Primary: article or section cards with a data-* job attribute
       nodes = @doc.css("div[class*='job']")
       nodes = @doc.css("li[class*='job']")  if nodes.empty?
-      nodes = @doc.css("article")           if nodes.empty?
+      nodes = @doc.css('article')           if nodes.empty?
       # Last-resort: every <div> that contains an <a> with "item?" (HN link)
       if nodes.empty?
-        nodes = @doc.css("div").select do |div|
+        nodes = @doc.css('div').select do |div|
           div.at_css("a[href*='news.ycombinator.com/item']")
         end
       end
@@ -55,12 +55,12 @@ module HnRubyJobs
       return nil if company.nil? && title.nil?
 
       Job.new(
-        raw_id:      fingerprint(company, title),
-        company:     company,
-        title:       title,
-        location:    location,
+        raw_id: fingerprint(company, title),
+        company: company,
+        title: title,
+        location: location,
         description: description,
-        apply_link:  apply_link
+        apply_link: apply_link
       )
     end
 
@@ -70,9 +70,9 @@ module HnRubyJobs
 
     def extract_company(node)
       # hnhiring typically wraps the company name in a heading or strong tag
-      safe_text(node, "h2") ||
-        safe_text(node, "h3") ||
-        safe_text(node, "strong") ||
+      safe_text(node, 'h2') ||
+        safe_text(node, 'h3') ||
+        safe_text(node, 'strong') ||
         safe_text(node, "[class*='company']") ||
         safe_text(node, "[class*='name']")
     end
@@ -81,8 +81,8 @@ module HnRubyJobs
       safe_text(node, "[class*='title']") ||
         safe_text(node, "[class*='role']") ||
         safe_text(node, "[class*='position']") ||
-        safe_text(node, "h4") ||
-        safe_text(node, "em")
+        safe_text(node, 'h4') ||
+        safe_text(node, 'em')
     end
 
     def extract_location(node)
@@ -102,23 +102,23 @@ module HnRubyJobs
       # Prefer a dedicated description/snippet element; fall back to full text.
       raw = safe_text(node, "[class*='description']") ||
             safe_text(node, "[class*='snippet']") ||
-            safe_text(node, "p")
+            safe_text(node, 'p')
 
-      raw ||= node.text.strip.squeeze(" ")
+      raw ||= node.text.strip.squeeze(' ')
       normalise_whitespace(raw)
     end
 
     def extract_apply_link(node)
       # HN item links are canonical – prefer them
       hn_link = node.at_css("a[href*='news.ycombinator.com/item']")
-      return hn_link["href"] if hn_link
+      return hn_link['href'] if hn_link
 
       # Otherwise grab the first non-empty <a href>
-      node.css("a[href]").each do |a|
-        href = a["href"].to_s.strip
-        next if href.empty? || href.start_with?("#")
+      node.css('a[href]').each do |a|
+        href = a['href'].to_s.strip
+        next if href.empty? || href.start_with?('#')
 
-        return href.start_with?("http") ? href : "#{BASE_URL}#{href}"
+        return href.start_with?('http') ? href : "#{BASE_URL}#{href}"
       end
 
       nil
@@ -149,12 +149,12 @@ module HnRubyJobs
     def normalise_whitespace(text)
       return nil if text.nil?
 
-      text.gsub(/[[:space:]]+/, " ").strip
+      text.gsub(/[[:space:]]+/, ' ').strip
     end
 
     # SHA1-based fingerprint used for deduplication.
     def fingerprint(*parts)
-      Digest::SHA1.hexdigest(parts.map { |p| p.to_s.downcase.strip }.join("|"))
+      Digest::SHA1.hexdigest(parts.map { |p| p.to_s.downcase.strip }.join('|'))
     end
   end
 end

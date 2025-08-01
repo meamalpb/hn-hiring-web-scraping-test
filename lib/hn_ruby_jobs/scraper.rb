@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require_relative "fetcher"
-require_relative "parser"
-require_relative "deduplicator"
+require_relative 'fetcher'
+require_relative 'parser'
+require_relative 'deduplicator'
 
 module HnRubyJobs
   # Top-level orchestrator: fetches, parses, deduplicates.
@@ -11,7 +11,7 @@ module HnRubyJobs
   #   jobs = HnRubyJobs::Scraper.new.scrape
   #
   class Scraper
-    TARGET_URL = "https://hnhiring.com/technologies/ruby"
+    TARGET_URL = 'https://hnhiring.com/technologies/ruby'
 
     def initialize(url: TARGET_URL, fetcher: Fetcher.new, deduplicator: Deduplicator.new)
       @url           = url
