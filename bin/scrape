@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Entry point for the HN Ruby Jobs scraper.
+# Usage:
+#   ruby bin/scrape              # pretty console output
+#   ruby bin/scrape --json       # JSON to stdout
+
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+
+require "json"
+require "hn_ruby_jobs"
+
+json_mode = ARGV.include?("--json")
+
+jobs = HnRubyJobs::Scraper.new.scrape
+
+if jobs.empty?
+  warn "No jobs found. The page structure may have changed."
+  exit 1
+end
+
+if json_mode
+  puts JSON.pretty_generate(jobs.map(&:to_h))
+else
+  puts "=" * 60
+  puts " HN Ruby Jobs – #{jobs.size} listing(s) found"
+  puts "=" * 60
+  jobs.each_with_index do |job, idx|
+    puts "\n[#{idx + 1}]"
+    puts job.to_s
+  end
+  puts "\n" + ("=" * 60)
+end
